@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kalshi iOS — US Geo Targeting Map</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Arial', sans-serif;
+    background: #0D1B2A;
+    color: #E8EDF2;
+    min-height: 100vh;
+  }
+
+  /* HEADER */
+  .header {
+    background: linear-gradient(135deg, #0D1B2A 0%, #1B4F72 100%);
+    padding: 20px 32px 16px;
+    border-bottom: 2px solid #00A896;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .header-left h1 {
+    font-size: 20px;
+    font-weight: 700;
+    color: #FFFFFF;
+    letter-spacing: 0.5px;
+  }
+  .header-left p {
+    font-size: 12px;
+    color: #94A3B8;
+    margin-top: 3px;
+  }
+  .header-badge {
+    background: #00A896;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 12px;
+    border-radius: 20px;
+    letter-spacing: 0.5px;
+  }
+
+  /* KPI BAR */
+  .kpi-bar {
+    display: flex;
+    gap: 0;
+    background: #111D2E;
+    border-bottom: 1px solid #1E3A52;
+  }
+  .kpi-item {
+    flex: 1;
+    padding: 12px 16px;
+    border-right: 1px solid #1E3A52;
+    text-align: center;
+  }
+  .kpi-item:last-child { border-right: none; }
+  .kpi-label { font-size: 10px; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi-value { font-size: 18px; font-weight: 700; color: #00A896; margin-top: 2px; }
+  .kpi-sub { font-size: 10px; color: #475569; margin-top: 1px; }
+
+  /* MAIN LAYOUT */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 0;
+    height: calc(100vh - 140px);
+    min-height: 600px;
+  }
+
+  /* MAP PANEL */
+  .map-panel {
+    background: #111D2E;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* METRIC TOGGLE */
+  .metric-toggle {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    background: #0D1B2A;
+    border: 1px solid #1E3A52;
+    border-radius: 8px;
+    overflow: hidden;
+    z-index: 10;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  }
+  .metric-btn {
+    padding: 7px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    color: #64748B;
+    letter-spacing: 0.3px;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .metric-btn:hover { color: #E8EDF2; background: #1E3A52; }
+  .metric-btn.active { background: #00A896; color: #fff; }
+
+  /* MAP SVG */
+  #map-svg {
+    width: 100%;
+    height: 100%;
+  }
+  .state-path {
+    stroke: #0D1B2A;
+    stroke-width: 0.8;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .state-path:hover { stroke: #FFFFFF; stroke-width: 2; opacity: 0.9; }
+  .state-path.selected { stroke: #F77F00; stroke-width: 2.5; }
+
+  /* LEGEND */
+  .legend {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    background: rgba(13,27,42,0.92);
+    border: 1px solid #1E3A52;
+    border-radius: 8px;
+    padding: 12px 16px;
+    min-width: 200px;
+  }
+  .legend-title { font-size: 10px; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .legend-scale {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .legend-bar {
+    height: 10px;
+    width: 140px;
+    border-radius: 5px;
+  }
+  .legend-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: #64748B;
+    margin-top: 3px;
+    width: 140px;
+  }
+  .legend-avg {
+    margin-top: 6px;
+    font-size: 10px;
+    color: #94A3B8;
+  }
+  .legend-avg span { color: #F77F00; font-weight: 700; }
+
+  /* TOOLTIP */
+  .tooltip {
+    position: fixed;
+    background: rgba(13,27,42,0.97);
+    border: 1px solid #00A896;
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 12px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 1000;
+    min-width: 220px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  .tooltip.visible { opacity: 1; }
+  .tt-state { font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 8px; border-bottom: 1px solid #1E3A52; padding-bottom: 6px; }
+  .tt-row { display: flex; justify-content: space-between; margin: 3px 0; }
+  .tt-label { color: #64748B; font-size: 11px; }
+  .tt-val { color: #E8EDF2; font-weight: 600; font-size: 11px; }
+  .tt-cpi-good { color: #00A896; font-weight: 700; }
+  .tt-cpi-bad  { color: #F77F00; font-weight: 700; }
+  .tt-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 10px;
+    margin-top: 6px;
+  }
+  .badge-scale { background: rgba(0,168,150,0.2); color: #00A896; border: 1px solid #00A896; }
+  .badge-caution { background: rgba(247,127,0,0.2); color: #F77F00; border: 1px solid #F77F00; }
+
+  /* SIDE PANEL */
+  .side-panel {
+    background: #0F1E2E;
+    border-left: 1px solid #1E3A52;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .side-title {
+    padding: 14px 16px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #94A3B8;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid #1E3A52;
+  }
+  .tab-bar {
+    display: flex;
+    border-bottom: 1px solid #1E3A52;
+  }
+  .tab {
+    flex: 1;
+    padding: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+    color: #475569;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  .tab.active { color: #00A896; border-bottom-color: #00A896; }
+  .tab-content { display: none; flex: 1; overflow-y: auto; }
+  .tab-content.active { display: block; }
+
+  /* RANKINGS TABLE */
+  .rank-list { padding: 8px 0; }
+  .rank-item {
+    display: flex;
+    align-items: center;
+    padding: 8px 14px;
+    border-bottom: 1px solid #111D2E;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .rank-item:hover { background: #1E3A52; }
+  .rank-item.selected { background: #1B4F72; }
+  .rank-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    flex-shrink: 0;
+    margin-right: 10px;
+  }
+  .rank-num.gold   { background: #FFD700; color: #0D1B2A; }
+  .rank-num.silver { background: #C0C0C0; color: #0D1B2A; }
+  .rank-num.bronze { background: #CD7F32; color: #fff; }
+  .rank-num.normal { background: #1E3A52; color: #94A3B8; }
+  .rank-info { flex: 1; min-width: 0; }
+  .rank-name { font-size: 12px; font-weight: 600; color: #E8EDF2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rank-sub { font-size: 10px; color: #475569; margin-top: 1px; }
+  .rank-val { text-align: right; }
+  .rank-primary { font-size: 12px; font-weight: 700; }
+  .rank-secondary { font-size: 10px; color: #475569; margin-top: 1px; }
+  .val-good { color: #00A896; }
+  .val-bad  { color: #F77F00; }
+  .val-neutral { color: #E8EDF2; }
+
+  /* DETAIL CARD */
+  .detail-card {
+    padding: 14px;
+    border-bottom: 1px solid #1E3A52;
+  }
+  .detail-state-name {
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 12px;
+  }
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .detail-kpi {
+    background: #111D2E;
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  .detail-kpi-label { font-size: 9px; color: #475569; text-transform: uppercase; letter-spacing: 0.3px; }
+  .detail-kpi-val { font-size: 15px; font-weight: 700; margin-top: 2px; }
+  .detail-rec {
+    background: #111D2E;
+    border-radius: 6px;
+    padding: 10px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #94A3B8;
+    border-left: 3px solid #00A896;
+  }
+  .detail-rec.caution { border-left-color: #F77F00; }
+  .detail-rec-title { font-weight: 700; font-size: 11px; margin-bottom: 4px; }
+  .detail-rec-title.good { color: #00A896; }
+  .detail-rec-title.bad { color: #F77F00; }
+  .no-selection {
+    padding: 40px 20px;
+    text-align: center;
+    color: #475569;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .no-selection-icon { font-size: 36px; margin-bottom: 10px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: #0D1B2A; }
+  ::-webkit-scrollbar-thumb { background: #1E3A52; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <h1>KALSHI iOS — US GEO TARGETING PERFORMANCE MAP</h1>
+    <p>All Campaigns &nbsp;·&nbsp; Kalshi: Trade the Future &nbsp;·&nbsp; Data as of Apr 9, 2026</p>
+  </div>
+  <div class="header-badge">LIFTOFF ANALYSIS</div>
+</div>
+
+<div class="kpi-bar">
+  <div class="kpi-item">
+    <div class="kpi-label">Total Revenue</div>
+    <div class="kpi-value">$9.73M</div>
+    <div class="kpi-sub">All States</div>
+  </div>
+  <div class="kpi-item">
+    <div class="kpi-label">Total Installs</div>
+    <div class="kpi-value">118,238</div>
+    <div class="kpi-sub">Across 51 States</div>
+  </div>
+  <div class="kpi-item">
+    <div class="kpi-label">Avg CPI</div>
+    <div class="kpi-value">$82.27</div>
+    <div class="kpi-sub">Benchmark</div>
+  </div>
+  <div class="kpi-item">
+    <div class="kpi-label">Impressions</div>
+    <div class="kpi-value">1.08B</div>
+    <div class="kpi-sub">Total Served</div>
+  </div>
+  <div class="kpi-item">
+    <div class="kpi-label">Avg CTR</div>
+    <div class="kpi-value">24.42%</div>
+    <div class="kpi-sub">Click-Through Rate</div>
+  </div>
+  <div class="kpi-item">
+    <div class="kpi-label">States Below Avg CPI</div>
+    <div class="kpi-value" id="below-avg-count">—</div>
+    <div class="kpi-sub">Scale Opportunities</div>
+  </div>
+</div>
+
+<div class="main">
+  <!-- MAP PANEL -->
+  <div class="map-panel">
+    <div class="metric-toggle">
+      <button class="metric-btn active" data-metric="revenue">💰 Revenue</button>
+      <button class="metric-btn" data-metric="cpi">📊 CPI</button>
+      <button class="metric-btn" data-metric="installs">📲 Installs</button>
+      <button class="metric-btn" data-metric="ctr">👆 CTR</button>
+      <button class="metric-btn" data-metric="cvr">🎯 CVR</button>
+    </div>
+    <svg id="map-svg"></svg>
+    <div class="legend">
+      <div class="legend-title" id="legend-title">Revenue by State</div>
+      <div class="legend-scale">
+        <div class="legend-bar" id="legend-bar"></div>
+      </div>
+      <div class="legend-labels">
+        <span id="legend-min">Low</span>
+        <span id="legend-max">High</span>
+      </div>
+      <div class="legend-avg" id="legend-avg"></div>
+    </div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side-panel">
+    <div class="side-title">State Rankings</div>
+    <div class="tab-bar">
+      <div class="tab active" data-tab="rankings">📈 Top States</div>
+      <div class="tab" data-tab="detail">🔍 Detail</div>
+      <div class="tab" data-tab="insights">💡 Insights</div>
+    </div>
+
+    <!-- TAB: Rankings -->
+    <div class="tab-content active" id="tab-rankings">
+      <div class="rank-list" id="rank-list"></div>
+    </div>
+
+    <!-- TAB: Detail -->
+    <div class="tab-content" id="tab-detail">
+      <div id="detail-content">
+        <div class="no-selection">
+          <div class="no-selection-icon">🗺️</div>
+          Click any state on the map to see its detailed performance breakdown.
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: Insights -->
+    <div class="tab-content" id="tab-insights">
+      <div style="padding: 12px 14px;">
+        <div style="font-size: 11px; font-weight: 700; color: #00A896; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">⭐ Scale These States</div>
+        <div id="insights-scale" style="margin-bottom: 16px;"></div>
+
+        <div style="font-size: 11px; font-weight: 700; color: #F77F00; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">⚠️ Optimize These States</div>
+        <div id="insights-caution" style="margin-bottom: 16px;"></div>
+
+        <div style="font-size: 11px; font-weight: 700; color: #94A3B8; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">💎 Hidden Gems (Low CPI)</div>
+        <div id="insights-gems"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOOLTIP -->
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ============================================================
+// DATA
+// ============================================================
+const stateData = [{"abbr":"AK","name":"Alaska","revenue":11432,"installs":113,"cpi":101.16,"ctr":23.31,"cvr":0.0479,"rev_share":0.12,"impressions":1011215,"clicks":235754},{"abbr":"AL","name":"Alabama","revenue":116577,"installs":1260,"cpi":92.52,"ctr":22.63,"cvr":0.047,"rev_share":1.2,"impressions":11852456,"clicks":2682564},{"abbr":"AR","name":"Arkansas","revenue":34538,"installs":337,"cpi":102.49,"ctr":23.54,"cvr":0.0403,"rev_share":0.36,"impressions":3554351,"clicks":836869},{"abbr":"AZ","name":"Arizona","revenue":206222,"installs":2308,"cpi":89.35,"ctr":33.08,"cvr":0.0341,"rev_share":2.13,"impressions":20475434,"clicks":6773118},{"abbr":"CA","name":"California","revenue":1704765,"installs":22376,"cpi":76.19,"ctr":29.14,"cvr":0.039,"rev_share":17.58,"impressions":196683449,"clicks":57313631},{"abbr":"CO","name":"Colorado","revenue":184491,"installs":2053,"cpi":89.86,"ctr":24.2,"cvr":0.0434,"rev_share":1.9,"impressions":19567589,"clicks":4734923},{"abbr":"CT","name":"Connecticut","revenue":136789,"installs":1774,"cpi":77.11,"ctr":25.21,"cvr":0.0491,"rev_share":1.41,"impressions":14338805,"clicks":3615153},{"abbr":"DC","name":"District of Columbia","revenue":8538,"installs":205,"cpi":41.65,"ctr":11.27,"cvr":0.0785,"rev_share":0.09,"impressions":2318040,"clicks":261200},{"abbr":"DE","name":"Delaware","revenue":31311,"installs":331,"cpi":94.59,"ctr":23.51,"cvr":0.0393,"rev_share":0.32,"impressions":3582685,"clicks":842187},{"abbr":"FL","name":"Florida","revenue":874788,"installs":9877,"cpi":88.57,"ctr":21.83,"cvr":0.0475,"rev_share":9.02,"impressions":95194024,"clicks":20785436},{"abbr":"GA","name":"Georgia","revenue":294055,"installs":3324,"cpi":88.46,"ctr":19.58,"cvr":0.0479,"rev_share":3.03,"impressions":35447171,"clicks":6941449},{"abbr":"HI","name":"Hawaii","revenue":64651,"installs":1259,"cpi":51.35,"ctr":29.76,"cvr":0.0864,"rev_share":0.67,"impressions":4896399,"clicks":1457316},{"abbr":"IA","name":"Iowa","revenue":36418,"installs":420,"cpi":86.71,"ctr":24.73,"cvr":0.0422,"rev_share":0.38,"impressions":4025914,"clicks":995598},{"abbr":"ID","name":"Idaho","revenue":51616,"installs":804,"cpi":64.2,"ctr":26.16,"cvr":0.0607,"rev_share":0.53,"impressions":5066410,"clicks":1325361},{"abbr":"IL","name":"Illinois","revenue":347527,"installs":4105,"cpi":84.66,"ctr":22.93,"cvr":0.0459,"rev_share":3.58,"impressions":38986548,"clicks":8938724},{"abbr":"IN","name":"Indiana","revenue":145724,"installs":1542,"cpi":94.5,"ctr":22.72,"cvr":0.0413,"rev_share":1.5,"impressions":16441245,"clicks":3735487},{"abbr":"KS","name":"Kansas","revenue":47023,"installs":411,"cpi":114.41,"ctr":22.15,"cvr":0.0349,"rev_share":0.48,"impressions":5321379,"clicks":1178814},{"abbr":"KY","name":"Kentucky","revenue":65227,"installs":609,"cpi":107.11,"ctr":21.74,"cvr":0.0345,"rev_share":0.67,"impressions":8118732,"clicks":1764820},{"abbr":"LA","name":"Louisiana","revenue":100693,"installs":1140,"cpi":88.33,"ctr":20.26,"cvr":0.0439,"rev_share":1.04,"impressions":12808475,"clicks":2595285},{"abbr":"MA","name":"Massachusetts","revenue":249834,"installs":2981,"cpi":83.81,"ctr":24.73,"cvr":0.0484,"rev_share":2.58,"impressions":24882934,"clicks":6152809},{"abbr":"MD","name":"Maryland","revenue":89317,"installs":1032,"cpi":86.55,"ctr":23.76,"cvr":0.0405,"rev_share":0.92,"impressions":10713150,"clicks":2545341},{"abbr":"ME","name":"Maine","revenue":13640,"installs":163,"cpi":83.68,"ctr":25.58,"cvr":0.0414,"rev_share":0.14,"impressions":1538497,"clicks":393507},{"abbr":"MI","name":"Michigan","revenue":243264,"installs":2696,"cpi":90.23,"ctr":22.69,"cvr":0.0424,"rev_share":2.51,"impressions":28015622,"clicks":6356730},{"abbr":"MN","name":"Minnesota","revenue":145114,"installs":1623,"cpi":89.41,"ctr":23.67,"cvr":0.0416,"rev_share":1.5,"impressions":16466597,"clicks":3897857},{"abbr":"MO","name":"Missouri","revenue":149015,"installs":1379,"cpi":108.06,"ctr":17.82,"cvr":0.0445,"rev_share":1.54,"impressions":17386338,"clicks":3098335},{"abbr":"MS","name":"Mississippi","revenue":35173,"installs":377,"cpi":93.3,"ctr":24.59,"cvr":0.0413,"rev_share":0.36,"impressions":3712035,"clicks":912827},{"abbr":"MT","name":"Montana","revenue":13482,"installs":209,"cpi":64.51,"ctr":24.45,"cvr":0.0541,"rev_share":0.14,"impressions":1580297,"clicks":386444},{"abbr":"NC","name":"North Carolina","revenue":228208,"installs":2762,"cpi":82.62,"ctr":23.52,"cvr":0.0435,"rev_share":2.35,"impressions":27024637,"clicks":6356238},{"abbr":"ND","name":"North Dakota","revenue":11434,"installs":103,"cpi":111.01,"ctr":26.3,"cvr":0.036,"rev_share":0.12,"impressions":1088974,"clicks":286369},{"abbr":"NE","name":"Nebraska","revenue":50403,"installs":531,"cpi":94.92,"ctr":24.66,"cvr":0.0395,"rev_share":0.52,"impressions":5452809,"clicks":1344685},{"abbr":"NH","name":"New Hampshire","revenue":17962,"installs":157,"cpi":114.4,"ctr":25.11,"cvr":0.0353,"rev_share":0.19,"impressions":1770123,"clicks":444410},{"abbr":"NJ","name":"New Jersey","revenue":234591,"installs":2679,"cpi":87.57,"ctr":28.92,"cvr":0.0435,"rev_share":2.42,"impressions":21293820,"clicks":6158367},{"abbr":"NM","name":"New Mexico","revenue":29200,"installs":307,"cpi":95.12,"ctr":25.01,"cvr":0.0396,"rev_share":0.3,"impressions":3099482,"clicks":775165},{"abbr":"NV","name":"Nevada","revenue":144594,"installs":2165,"cpi":66.79,"ctr":25.5,"cvr":0.0581,"rev_share":1.49,"impressions":14624871,"clicks":3729359},{"abbr":"NY","name":"New York","revenue":804899,"installs":10315,"cpi":78.03,"ctr":23.92,"cvr":0.0485,"rev_share":8.3,"impressions":88877749,"clicks":21262756},{"abbr":"OH","name":"Ohio","revenue":291465,"installs":3262,"cpi":89.35,"ctr":23.09,"cvr":0.0431,"rev_share":3.01,"impressions":32744739,"clicks":7562171},{"abbr":"OK","name":"Oklahoma","revenue":69449,"installs":716,"cpi":97.0,"ctr":21.79,"cvr":0.0434,"rev_share":0.72,"impressions":7567282,"clicks":1649041},{"abbr":"OR","name":"Oregon","revenue":98565,"installs":1097,"cpi":89.85,"ctr":25.74,"cvr":0.0382,"rev_share":1.02,"impressions":11165170,"clicks":2873765},{"abbr":"PA","name":"Pennsylvania","revenue":286531,"installs":3315,"cpi":86.43,"ctr":25.87,"cvr":0.0415,"rev_share":2.95,"impressions":30896206,"clicks":7991341},{"abbr":"RI","name":"Rhode Island","revenue":51549,"installs":711,"cpi":72.5,"ctr":23.44,"cvr":0.0577,"rev_share":0.53,"impressions":5257473,"clicks":1232173},{"abbr":"SC","name":"South Carolina","revenue":100753,"installs":1169,"cpi":86.19,"ctr":24.46,"cvr":0.0429,"rev_share":1.04,"impressions":11139723,"clicks":2725156},{"abbr":"SD","name":"South Dakota","revenue":9325,"installs":109,"cpi":85.55,"ctr":22.73,"cvr":0.0427,"rev_share":0.1,"impressions":1124088,"clicks":255552},{"abbr":"TN","name":"Tennessee","revenue":159463,"installs":1722,"cpi":92.6,"ctr":21.62,"cvr":0.0396,"rev_share":1.64,"impressions":20117942,"clicks":4348533},{"abbr":"TX","name":"Texas","revenue":969614,"installs":11337,"cpi":85.53,"ctr":22.08,"cvr":0.0468,"rev_share":10.0,"impressions":109661872,"clicks":24211575},{"abbr":"UT","name":"Utah","revenue":118083,"installs":1647,"cpi":71.7,"ctr":27.02,"cvr":0.0528,"rev_share":1.22,"impressions":11542495,"clicks":3119034},{"abbr":"VA","name":"Virginia","revenue":119182,"installs":1540,"cpi":77.39,"ctr":21.31,"cvr":0.0482,"rev_share":1.23,"impressions":14988256,"clicks":3194449},{"abbr":"VT","name":"Vermont","revenue":2260,"installs":29,"cpi":77.95,"ctr":26.8,"cvr":0.0359,"rev_share":0.02,"impressions":301131,"clicks":80703},{"abbr":"WA","name":"Washington","revenue":380897,"installs":6203,"cpi":61.41,"ctr":23.48,"cvr":0.0631,"rev_share":3.93,"impressions":41882256,"clicks":9833272},{"abbr":"WI","name":"Wisconsin","revenue":99229,"installs":1061,"cpi":93.52,"ctr":26.33,"cvr":0.0379,"rev_share":1.02,"impressions":10642386,"clicks":2801874},{"abbr":"WV","name":"West Virginia","revenue":13416,"installs":117,"cpi":114.67,"ctr":20.88,"cvr":0.039,"rev_share":0.14,"impressions":1438482,"clicks":300323},{"abbr":"WY","name":"Wyoming","revenue":5588,"installs":54,"cpi":103.48,"ctr":23.54,"cvr":0.0389,"rev_share":0.06,"impressions":589045,"clicks":138675}];
+
+const AVG_CPI = 82.27;
+const dataMap = {};
+stateData.forEach(d => { dataMap[d.abbr] = d; });
+
+// Count below avg
+const belowAvg = stateData.filter(d => d.cpi < AVG_CPI).length;
+document.getElementById('below-avg-count').textContent = belowAvg;
+
+// Recommendations
+const stateRecs = {
+  CA: { action: 'SCALE', text: 'Highest volume + below-avg CPI. Keep pushing LA, SF, San Diego.' },
+  NY: { action: 'SCALE', text: 'Strong performer. Double down on NYC metro + Brooklyn.' },
+  WA: { action: 'SCALE', text: 'Best CPI among large states ($61.41). Increase budget significantly.' },
+  NV: { action: 'SCALE', text: 'Las Vegas driving efficiency. Lean in on entertainment angle.' },
+  CT: { action: 'SCALE', text: 'High-income, low competition. Excellent CVR. Expand creatives.' },
+  VA: { action: 'SCALE', text: 'Solid efficiency. DC metro + Northern VA strong. Grow here.' },
+  UT: { action: 'SCALE', text: 'Surprisingly efficient. Underexplored market. Increase budget.' },
+  HI: { action: 'SCALE', text: 'Lowest CPI ($51.35). Small but exceptional efficiency. Max budget.' },
+  ID: { action: 'SCALE', text: 'Good CPI at $64.20. Underserved market with strong CVR.' },
+  RI: { action: 'SCALE', text: 'Strong efficiency at $72.50. Dense, affluent metro audience.' },
+  TX: { action: 'OPTIMIZE', text: 'High volume but CPI $85.53. Focus on Dallas + Houston only.' },
+  FL: { action: 'OPTIMIZE', text: 'CPI $88.57. Consolidate on Miami + Orlando. Pause small cities.' },
+  IL: { action: 'OPTIMIZE', text: 'Outside Chicago, CPI is inflated. City-only targeting recommended.' },
+  GA: { action: 'OPTIMIZE', text: 'Atlanta is great; rest drags CPI up. Geo-fence to Atlanta metro.' },
+  OH: { action: 'OPTIMIZE', text: 'Highest CPI among top states at $89.35. Reduce + test creatives.' },
+  PA: { action: 'OPTIMIZE', text: 'Philly is efficient; rest is not. Philly-only targeting advised.' },
+  MI: { action: 'OPTIMIZE', text: 'Detroit ($68.62) anchors state. Geo-fence to Detroit metro only.' },
+  NJ: { action: 'OPTIMIZE', text: 'Audience overlap risk with NY. Reduce; let NY campaign cover.' },
+  KS: { action: 'PAUSE', text: 'CPI $114.41 — worst in dataset. Pause and reassess.' },
+  WV: { action: 'PAUSE', text: 'CPI $114.67. Low volume + poor efficiency. Exclude from targeting.' },
+  NH: { action: 'PAUSE', text: 'CPI $114.40. Very small market + high cost. Not worth spend.' },
+  DC: { action: 'SCALE', text: 'Exceptional CPI at $41.65 + best CVR. Tiny market but very efficient.' },
+};
+
+// ============================================================
+// METRIC CONFIG
+// ============================================================
+const metrics = {
+  revenue: {
+    label: 'Gross Revenue',
+    format: v => '$' + d3.format(',.0f')(v),
+    legendTitle: 'Gross Revenue by State',
+    legendMin: '$0',
+    legendMax: '$1.7M',
+    legendAvg: null,
+    colorScheme: 'blues',
+    getValue: d => d.revenue,
+  },
+  cpi: {
+    label: 'CPI (Cost Per Install)',
+    format: v => '$' + v.toFixed(2),
+    legendTitle: 'CPI — Green = Below Avg, Red = Above Avg',
+    legendMin: 'Efficient ($41)',
+    legendMax: 'Expensive ($115)',
+    legendAvg: `Avg CPI: <span>$82.27</span>`,
+    colorScheme: 'cpi',
+    getValue: d => d.cpi,
+  },
+  installs: {
+    label: 'Installs',
+    format: v => d3.format(',')(Math.round(v)),
+    legendTitle: 'Total Installs by State',
+    legendMin: '0',
+    legendMax: '22K+',
+    legendAvg: null,
+    colorScheme: 'purples',
+    getValue: d => d.installs,
+  },
+  ctr: {
+    label: 'CTR (%)',
+    format: v => v.toFixed(2) + '%',
+    legendTitle: 'Click-Through Rate by State',
+    legendMin: 'Low',
+    legendMax: 'High',
+    legendAvg: `Avg CTR: <span>24.42%</span>`,
+    colorScheme: 'greens',
+    getValue: d => d.ctr,
+  },
+  cvr: {
+    label: 'CVR (Install Rate)',
+    format: v => (v * 100).toFixed(3) + '%',
+    legendTitle: 'Conversion Rate (Install/Click)',
+    legendMin: 'Low',
+    legendMax: 'High',
+    legendAvg: `Avg CVR: <span>0.045%</span>`,
+    colorScheme: 'oranges',
+    getValue: d => d.cvr,
+  }
+};
+
+let currentMetric = 'revenue';
+let selectedState = null;
+
+// ============================================================
+// COLOR SCALES
+// ============================================================
+function getColorScale(metric, values) {
+  const scheme = metrics[metric].colorScheme;
+  const min = d3.min(values);
+  const max = d3.max(values);
+
+  if (scheme === 'cpi') {
+    return v => {
+      const t = (v - min) / (max - min);
+      if (v <= AVG_CPI) {
+        const tt = v / AVG_CPI;
+        return d3.interpolate('#00A896', '#7FDFCF')(tt);
+      } else {
+        const tt = (v - AVG_CPI) / (max - AVG_CPI);
+        return d3.interpolate('#F77F00', '#C0392B')(tt);
+      }
+    };
+  }
+
+  const palettes = {
+    blues:   ['#1B3A52', '#1B4F72', '#2471A3', '#2E86C1', '#3498DB', '#5DADE2', '#85C1E9'],
+    purples: ['#2C1654', '#4A235A', '#6C3483', '#8E44AD', '#A569BD', '#BB8FCE', '#D2B4DE'],
+    greens:  ['#145A32', '#1D8348', '#27AE60', '#52BE80', '#82E0AA', '#A9DFBF'],
+    oranges: ['#784212', '#A04000', '#CA6F1E', '#E59866', '#F0B27A', '#FAD7A0'],
+  };
+  const colors = palettes[scheme] || palettes.blues;
+  return d3.scaleQuantize().domain([min, max]).range(colors);
+}
+
+// ============================================================
+// MAP
+// ============================================================
+const svg = d3.select('#map-svg');
+let projection, path, g;
+
+const topoUrl = 'https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/README.md';
+
+// Use US Atlas from unpkg
+fetch('https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json')
+  .then(r => r.json())
+  .then(us => {
+    const width = svg.node().getBoundingClientRect().width;
+    const height = svg.node().getBoundingClientRect().height;
+
+    projection = d3.geoAlbersUsa()
+      .scale(width * 1.15)
+      .translate([width / 2, height / 2]);
+
+    path = d3.geoPath().projection(projection);
+    g = svg.append('g');
+
+    const states = topojson.feature(us, us.objects.states);
+
+    // State FIPS to abbr mapping
+    const fipsToAbbr = {
+      "01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","11":"DC",
+      "12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY",
+      "22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT",
+      "31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH",
+      "40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT",
+      "50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"
+    };
+
+    const values = stateData.map(d => metrics[currentMetric].getValue(d));
+    let colorScale = getColorScale(currentMetric, values);
+
+    // Draw states
+    g.selectAll('.state-path')
+      .data(states.features)
+      .join('path')
+      .attr('class', 'state-path')
+      .attr('d', path)
+      .attr('fill', d => {
+        const fips = String(d.id).padStart(2, '0');
+        const abbr = fipsToAbbr[fips];
+        const sd = dataMap[abbr];
+        if (!sd) return '#1E3A52';
+        return colorScale(metrics[currentMetric].getValue(sd));
+      })
+      .on('mouseover', function(event, d) {
+        const fips = String(d.id).padStart(2, '0');
+        const abbr = fipsToAbbr[fips];
+        const sd = dataMap[abbr];
+        if (!sd) return;
+        showTooltip(event, sd);
+      })
+      .on('mousemove', function(event) {
+        moveTooltip(event);
+      })
+      .on('mouseout', function() {
+        hideTooltip();
+      })
+      .on('click', function(event, d) {
+        const fips = String(d.id).padStart(2, '0');
+        const abbr = fipsToAbbr[fips];
+        if (!abbr || !dataMap[abbr]) return;
+        selectState(abbr);
+      });
+
+    // State labels (abbreviations)
+    g.selectAll('.state-label')
+      .data(states.features)
+      .join('text')
+      .attr('class', 'state-label')
+      .attr('transform', d => {
+        const c = path.centroid(d);
+        return `translate(${c[0]},${c[1]})`;
+      })
+      .attr('text-anchor', 'middle')
+      .attr('dy', '0.35em')
+      .style('font-size', '8px')
+      .style('font-family', 'Arial')
+      .style('font-weight', '700')
+      .style('fill', '#FFFFFF')
+      .style('pointer-events', 'none')
+      .style('opacity', 0.7)
+      .text(d => {
+        const fips = String(d.id).padStart(2, '0');
+        return fipsToAbbr[fips] || '';
+      });
+
+    updateMap();
+    buildRankList();
+    buildInsights();
+
+    // Legend gradient
+    updateLegend();
+  })
+  .catch(err => {
+    svg.append('text')
+      .attr('x', '50%').attr('y', '50%')
+      .attr('text-anchor', 'middle')
+      .style('fill', '#64748B').style('font-size', '14px')
+      .text('Map requires internet connection to load TopoJSON.');
+  });
+
+// ============================================================
+// UPDATE MAP
+// ============================================================
+function updateMap() {
+  if (!g) return;
+  const values = stateData.map(d => metrics[currentMetric].getValue(d));
+  const colorScale = getColorScale(currentMetric, values);
+
+  const fipsToAbbr = {
+    "01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","11":"DC",
+    "12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY",
+    "22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT",
+    "31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH",
+    "40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT",
+    "50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"
+  };
+
+  g.selectAll('.state-path')
+    .transition().duration(400)
+    .attr('fill', d => {
+      const fips = String(d.id).padStart(2, '0');
+      const abbr = fipsToAbbr[fips];
+      const sd = dataMap[abbr];
+      if (!sd) return '#1E3A52';
+      return colorScale(metrics[currentMetric].getValue(sd));
+    });
+
+  updateLegend();
+  buildRankList();
+}
+
+// ============================================================
+// LEGEND
+// ============================================================
+function updateLegend() {
+  const m = metrics[currentMetric];
+  document.getElementById('legend-title').textContent = m.legendTitle;
+  document.getElementById('legend-min').textContent = m.legendMin;
+  document.getElementById('legend-max').textContent = m.legendMax;
+  document.getElementById('legend-avg').innerHTML = m.legendAvg || '';
+
+  const bar = document.getElementById('legend-bar');
+  let grad;
+  if (m.colorScheme === 'cpi') {
+    grad = 'linear-gradient(to right, #00A896, #7FDFCF 40%, #F77F00 60%, #C0392B)';
+  } else if (m.colorScheme === 'blues') {
+    grad = 'linear-gradient(to right, #1B3A52, #3498DB, #85C1E9)';
+  } else if (m.colorScheme === 'purples') {
+    grad = 'linear-gradient(to right, #2C1654, #8E44AD, #D2B4DE)';
+  } else if (m.colorScheme === 'greens') {
+    grad = 'linear-gradient(to right, #145A32, #27AE60, #A9DFBF)';
+  } else {
+    grad = 'linear-gradient(to right, #784212, #E59866, #FAD7A0)';
+  }
+  bar.style.background = grad;
+}
+
+// ============================================================
+// TOOLTIP
+// ============================================================
+const tooltip = document.getElementById('tooltip');
+
+function showTooltip(event, sd) {
+  const rec = stateRecs[sd.abbr];
+  const cpiClass = sd.cpi < AVG_CPI ? 'tt-cpi-good' : 'tt-cpi-bad';
+  const cpiDiff = (sd.cpi - AVG_CPI).toFixed(2);
+  const diffStr = sd.cpi < AVG_CPI ? `▼ $${Math.abs(cpiDiff)} below avg` : `▲ $${cpiDiff} above avg`;
+  const badgeClass = (rec && rec.action === 'SCALE') ? 'badge-scale' : 'badge-caution';
+  const badgeText = rec ? (rec.action === 'SCALE' ? '⭐ Scale' : rec.action === 'OPTIMIZE' ? '⚠️ Optimize' : '🚫 Pause') : '';
+
+  tooltip.innerHTML = `
+    <div class="tt-state">${sd.name} (${sd.abbr})</div>
+    <div class="tt-row"><span class="tt-label">Gross Revenue</span><span class="tt-val">$${sd.revenue.toLocaleString()}</span></div>
+    <div class="tt-row"><span class="tt-label">Installs</span><span class="tt-val">${sd.installs.toLocaleString()}</span></div>
+    <div class="tt-row"><span class="tt-label">CPI</span><span class="tt-val ${cpiClass}">$${sd.cpi.toFixed(2)} <small>(${diffStr})</small></span></div>
+    <div class="tt-row"><span class="tt-label">CTR</span><span class="tt-val">${sd.ctr.toFixed(2)}%</span></div>
+    <div class="tt-row"><span class="tt-label">CVR</span><span class="tt-val">${(sd.cvr * 100).toFixed(3)}%</span></div>
+    <div class="tt-row"><span class="tt-label">Rev Share</span><span class="tt-val">${sd.rev_share.toFixed(2)}%</span></div>
+    ${badgeText ? `<div><span class="tt-badge ${badgeClass}">${badgeText}</span></div>` : ''}
+  `;
+  tooltip.classList.add('visible');
+  moveTooltip(event);
+}
+
+function moveTooltip(event) {
+  const x = event.clientX + 16;
+  const y = event.clientY - 20;
+  const tw = tooltip.offsetWidth;
+  const th = tooltip.offsetHeight;
+  const wx = window.innerWidth;
+  const wy = window.innerHeight;
+  tooltip.style.left = (x + tw > wx ? x - tw - 32 : x) + 'px';
+  tooltip.style.top = (y + th > wy ? y - th : y) + 'px';
+}
+
+function hideTooltip() {
+  tooltip.classList.remove('visible');
+}
+
+// ============================================================
+// STATE SELECTION + DETAIL
+// ============================================================
+function selectState(abbr) {
+  selectedState = abbr;
+  // Highlight on map
+  g.selectAll('.state-path').classed('selected', false);
+  // Show detail tab
+  showDetailCard(abbr);
+  switchTab('detail');
+}
+
+function showDetailCard(abbr) {
+  const sd = dataMap[abbr];
+  if (!sd) return;
+  const rec = stateRecs[abbr];
+  const isGood = sd.cpi < AVG_CPI;
+  const cpiColor = isGood ? '#00A896' : '#F77F00';
+  const cpiDiff = (sd.cpi - AVG_CPI);
+  const recClass = rec && rec.action === 'SCALE' ? 'good' : 'bad';
+  const recBorderClass = rec && rec.action === 'SCALE' ? '' : 'caution';
+
+  document.getElementById('detail-content').innerHTML = `
+    <div class="detail-card">
+      <div class="detail-state-name">${sd.name} <span style="font-size:13px;color:#475569;">(${sd.abbr})</span></div>
+      <div class="detail-grid">
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">Gross Revenue</div>
+          <div class="detail-kpi-val" style="color:#00A896;">$${sd.revenue.toLocaleString()}</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">Total Installs</div>
+          <div class="detail-kpi-val" style="color:#E8EDF2;">${sd.installs.toLocaleString()}</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">CPI</div>
+          <div class="detail-kpi-val" style="color:${cpiColor};">$${sd.cpi.toFixed(2)}</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">vs Avg CPI</div>
+          <div class="detail-kpi-val" style="color:${cpiColor};">${cpiDiff >= 0 ? '+' : ''}$${cpiDiff.toFixed(2)}</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">CTR</div>
+          <div class="detail-kpi-val" style="color:#E8EDF2;">${sd.ctr.toFixed(2)}%</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">CVR</div>
+          <div class="detail-kpi-val" style="color:#E8EDF2;">${(sd.cvr * 100).toFixed(3)}%</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">Rev Share</div>
+          <div class="detail-kpi-val" style="color:#E8EDF2;">${sd.rev_share.toFixed(2)}%</div>
+        </div>
+        <div class="detail-kpi">
+          <div class="detail-kpi-label">Impressions</div>
+          <div class="detail-kpi-val" style="color:#E8EDF2;">${(sd.impressions/1e6).toFixed(1)}M</div>
+        </div>
+      </div>
+      ${rec ? `
+      <div class="detail-rec ${recBorderClass}">
+        <div class="detail-rec-title ${recClass}">${rec.action === 'SCALE' ? '⭐ SCALE' : rec.action === 'OPTIMIZE' ? '⚠️ OPTIMIZE' : '🚫 PAUSE'}</div>
+        ${rec.text}
+      </div>` : `<div class="detail-rec">No specific recommendation. Monitor performance closely.</div>`}
+    </div>
+  `;
+}
+
+// ============================================================
+// RANKINGS LIST
+// ============================================================
+function buildRankList() {
+  const m = metrics[currentMetric];
+  const sorted = [...stateData].sort((a, b) => {
+    if (currentMetric === 'cpi') return a.cpi - b.cpi; // lower is better
+    return m.getValue(b) - m.getValue(a);
+  });
+
+  const list = document.getElementById('rank-list');
+  list.innerHTML = '';
+
+  sorted.forEach((sd, i) => {
+    const rec = stateRecs[sd.abbr];
+    const val = m.getValue(sd);
+    const isGood = sd.cpi < AVG_CPI;
+    const numClass = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : 'normal';
+    const valClass = currentMetric === 'cpi'
+      ? (isGood ? 'val-good' : 'val-bad')
+      : 'val-neutral';
+
+    const div = document.createElement('div');
+    div.className = 'rank-item';
+    div.dataset.abbr = sd.abbr;
+    if (selectedState === sd.abbr) div.classList.add('selected');
+
+    div.innerHTML = `
+      <div class="rank-num ${numClass}">${i+1}</div>
+      <div class="rank-info">
+        <div class="rank-name">${sd.name}</div>
+        <div class="rank-sub">${sd.installs.toLocaleString()} installs · ${sd.rev_share.toFixed(1)}% of rev</div>
+      </div>
+      <div class="rank-val">
+        <div class="rank-primary ${valClass}">${m.format(val)}</div>
+        <div class="rank-secondary">${isGood ? '✅ Efficient' : '⚠️ Above avg'}</div>
+      </div>
+    `;
+    div.addEventListener('click', () => selectState(sd.abbr));
+    list.appendChild(div);
+  });
+}
+
+// ============================================================
+// INSIGHTS
+// ============================================================
+function buildInsights() {
+  const scaleStates = stateData
+    .filter(d => d.cpi < AVG_CPI)
+    .sort((a, b) => b.revenue - a.revenue);
+
+  const cautionStates = stateData
+    .filter(d => d.cpi >= AVG_CPI && d.revenue > 50000)
+    .sort((a, b) => b.revenue - a.revenue);
+
+  const gems = stateData
+    .filter(d => d.cpi < 70 && d.installs >= 100)
+    .sort((a, b) => a.cpi - b.cpi);
+
+  const renderInsightItem = (sd, type) => {
+    const rec = stateRecs[sd.abbr];
+    const color = type === 'scale' ? '#00A896' : type === 'caution' ? '#F77F00' : '#94A3B8';
+    return `
+      <div style="padding:8px 10px; background:#111D2E; border-radius:6px; margin-bottom:6px; border-left:3px solid ${color}; cursor:pointer;"
+           onclick="selectState('${sd.abbr}'); switchTab('detail');">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:12px; font-weight:700; color:#E8EDF2;">${sd.name}</span>
+          <span style="font-size:11px; font-weight:700; color:${color};">$${sd.cpi.toFixed(2)} CPI</span>
+        </div>
+        <div style="font-size:10px; color:#475569; margin-top:2px;">$${(sd.revenue/1000).toFixed(0)}K rev · ${sd.installs.toLocaleString()} installs</div>
+        ${rec ? `<div style="font-size:10px; color:#64748B; margin-top:4px;">${rec.text}</div>` : ''}
+      </div>
+    `;
+  };
+
+  document.getElementById('insights-scale').innerHTML = scaleStates.slice(0,6).map(d => renderInsightItem(d,'scale')).join('');
+  document.getElementById('insights-caution').innerHTML = cautionStates.slice(0,5).map(d => renderInsightItem(d,'caution')).join('');
+  document.getElementById('insights-gems').innerHTML = gems.slice(0,4).map(d => renderInsightItem(d,'gem')).join('');
+}
+
+// ============================================================
+// TABS
+// ============================================================
+function switchTab(tabId) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.tab[data-tab="${tabId}"]`).classList.add('active');
+  document.getElementById(`tab-${tabId}`).classList.add('active');
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => switchTab(t.dataset.tab));
+});
+
+// ============================================================
+// METRIC BUTTONS
+// ============================================================
+document.querySelectorAll('.metric-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.metric-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentMetric = btn.dataset.metric;
+    updateMap();
+    buildRankList();
+  });
+});
+</script>
+</body>
+</html>
